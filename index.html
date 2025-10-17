@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fluxo Hidrográfico do Brasil - Sistema de Monitoramento</title>
+    <link rel="icon" type="image/x-icon" href="favicon.ico">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            background: #0f172a;
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        #map-canvas {
+            width: 100%;
+            height: 60vh;
+            min-height: 500px;
+            display: block;
+            background: linear-gradient(135deg, #0f172a, #1e293b);
+            border-radius: 16px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .river-card {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            backdrop-filter: blur(12px);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .river-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+            transition: left 0.6s;
+        }
+        
+        .river-card:hover::before {
+            left: 100%;
+        }
+        
+        .river-card:hover {
+            transform: translateY(-8px) scale(1.02);
+            border-color: rgba(255, 255, 255, 0.4);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.1);
+        }
+        
+        .river-card.selected {
+            border-color: #ef4444 !important;
+            box-shadow: 0 20px 40px rgba(239, 68, 68, 0.4), 0 0 0 2px rgba(239, 68, 68, 0.3) !important;
+            transform: translateY(-8px) scale(1.05) !important;
+        }
+        
+        .explore-btn {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .explore-btn::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 0;
+            height: 0;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            transition: width 0.3s, height 0.3s;
+        }
+        
+        .explore-btn:hover::before {
+            width: 300px;
+            height: 300px;
+        }
+        
+        .loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 23, 42, 0.95);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            flex-direction: column;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #10b981;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* Responsividade */
+        @media (max-width: 768px) {
+            #map-canvas {
+                height: 50vh;
+                min-height: 400px;
+            }
+            
+            .river-card {
+                padding: 1rem;
+            }
+            
+            .river-card h3 {
+                font-size: 1rem;
+            }
+            
+            .container {
+                padding-left: 1rem;
+                padding-right: 1rem;
+            }
+        }
+        
+        @media (max-width: 640px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+            
+            header .flex {
+                flex-direction: column;
+                gap: 0.5rem;
+            }
+            
+            header h1 {
+                font-size: 1.25rem;
+            }
+        }
+        
+        /* Animações suaves */
+        * {
+            scroll-behavior: smooth;
+        }
+        
+        .fade-in {
+            animation: fadeIn 0.6s ease-out;
+        }
+        
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="loading-screen">
+        <div class="spinner"></div>
+        <div>Carregando Caminho do Lixo...</div>
+    </div>
+
+    <!-- Header -->
+    <header class="fixed top-0 left-0 right-0 z-50 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 shadow-lg">
+        <div class="container mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="text-2xl animate-pulse">🌊</div>
+                <div>
+                    <h1 class="text-xl font-bold text-white">Caminho do Lixo</h1>
+                    <p class="text-xs text-slate-400">Visualização Interativa do Brasil</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <button id="education-mode" class="px-3 py-2 bg-blue-600/80 hover:bg-blue-600 backdrop-blur-sm text-white rounded-lg transition-all duration-300 text-sm border border-blue-500/30">
+                    🔊 Modo Educativo
+                </button>
+                <button id="theme-toggle" class="p-2 text-white hover:bg-slate-700/50 rounded-lg transition-all duration-300">
+                    🌙
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Layout Principal -->
+    <main class="pt-20 min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+        <div class="container mx-auto px-4 py-6">
+            
+            <!-- Seção do Mapa -->
+            <section class="mb-8">
+                <div class="bg-white/5 backdrop-blur-sm rounded-2xl p-6 border border-white/10">
+                    <div class="mb-4">
+                        <h2 class="text-2xl font-bold text-white mb-2 flex items-center">
+                            🗺️ Visualização Interativa do Brasil
+                        </h2>
+                        <p class="text-slate-300">
+                            Explore os principais rios brasileiros e acompanhe o caminho da poluição até o oceano
+                        </p>
+                    </div>
+                    <div class="relative">
+                        <canvas id="map-canvas"></canvas>
+                        
+                        <!-- Controles do Mapa -->
+                        <div class="absolute top-4 right-4 flex flex-col space-y-2">
+                            <button class="p-2 bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-lg text-white transition">
+                                🔍
+                            </button>
+                            <button class="p-2 bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-lg text-white transition">
+                                🎯
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        
+        <!-- Info Card Compacto - Canto Superior Esquerdo 
+        <div class="absolute top-20 left-4 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm rounded-lg p-3 shadow-lg max-w-xs border border-slate-200 dark:border-slate-700 z-[60]">
+            <h2 class="font-bold text-sm mb-1 text-slate-900 dark:text-white flex items-center">
+                🗺️ Caminho do Lixo
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-slate-300 mb-2">
+                Clique nos rios para explorar suas rotas até o oceano
+            </p>
+        </div>
+        -->
+
+        <!-- Legenda Melhorada - Canto Superior Direito 
+        <div class="absolute top-20 right-4 bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm rounded-xl p-4 shadow-xl border border-slate-200 dark:border-slate-700 z-[60]">
+            <h3 class="font-bold text-sm mb-3 text-slate-900 dark:text-white flex items-center">
+                📊 Legenda Interativa
+            </h3>
+            <div class="space-y-3 text-xs">
+                <!-- Brasil -->
+                <div class="flex items-center justify-between p-2 bg-green-50 dark:bg-green-900/20 rounded-lg border border-green-200 dark:border-green-800">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-4 h-4 bg-gradient-to-r from-green-400 to-green-600 rounded-full shadow-sm"></div>
+                        <span class="font-medium text-slate-700 dark:text-slate-300">Brasil</span>
+                    </div>
+                    <span class="text-green-600 dark:text-green-400 text-xs">8.5M km²</span>
+                </div>
+                
+                <!-- Centro-Oeste -->
+                <div class="flex items-center justify-between p-2 bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-4 h-4 bg-gradient-to-r from-red-400 to-red-600 rounded-full shadow-sm animate-pulse"></div>
+                        <span class="font-medium text-slate-700 dark:text-slate-300">Centro-Oeste</span>
+                    </div>
+                    <span class="text-red-600 dark:text-red-400 text-xs">Origem</span>
+                </div>
+                
+                <!-- Rios -->
+                <div class="flex items-center justify-between p-2 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-4 h-2 bg-gradient-to-r from-blue-400 to-blue-600 rounded-full shadow-sm"></div>
+                        <span class="font-medium text-slate-700 dark:text-slate-300">Rios</span>
+                    </div>
+                    <span class="text-blue-600 dark:text-blue-400 text-xs">5 principais</span>
+                </div>
+                
+                <!-- Poluição -->
+                <div class="flex items-center justify-between p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg border border-yellow-200 dark:border-yellow-800">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-3 h-3 bg-gradient-to-r from-yellow-400 to-orange-500 rounded-full shadow-sm"></div>
+                        <span class="font-medium text-slate-700 dark:text-slate-300">Poluição</span>
+                    </div>
+                    <span class="text-yellow-600 dark:text-yellow-400 text-xs">Partículas</span>
+                </div>
+            </div>
+            
+            <!-- Estatísticas -->
+            <div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-600">
+                <div class="flex justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>💧 Extensão total:</span>
+                    <span class="font-semibold">15.000+ km</span>
+                </div>
+            </div>
+            <!-- Seção dos Rios -->
+            <section>
+                <div class="mb-6">
+                    <h2 class="text-2xl font-bold text-white mb-2 flex items-center">
+                        🌊 Principais Rios
+                    </h2>
+                    <p class="text-slate-300">
+                        Clique em qualquer rio para explorar sua rota e impacto ambiental
+                    </p>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                    <!-- Rio Araguaia -->
+                    <div class="river-card bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:border-blue-400/50 transition-all duration-300" data-river="araguaia">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-lg text-white">Rio Araguaia</h3>
+                            <div class="w-3 h-3 rounded-full bg-blue-500 shadow-lg"></div>
+                        </div>
+                        <div class="space-y-2 text-sm text-slate-300 mb-4">
+                            <p><span class="text-slate-400">Origem:</span> Mato Grosso</p>
+                            <p><span class="text-slate-400">Destino:</span> Rio Tocantins → Oceano Atlântico</p>
+                            <p><span class="text-slate-400">Extensão:</span> 2.627 km</p>
+                        </div>
+                        <button class="explore-btn w-full py-2.5 bg-blue-500/80 hover:bg-blue-500 backdrop-blur-sm text-white rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 border border-blue-400/30">
+                            <span>👁️</span>
+                            <span>Explorar</span>
+                        </button>
+                    </div>
+                    
+                    <!-- Rio Paraguai -->
+                    <div class="river-card bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:border-cyan-400/50 transition-all duration-300" data-river="paraguai">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-lg text-white">Rio Paraguai</h3>
+                            <div class="w-3 h-3 rounded-full bg-cyan-500 shadow-lg"></div>
+                        </div>
+                        <div class="space-y-2 text-sm text-slate-300 mb-4">
+                            <p><span class="text-slate-400">Origem:</span> Mato Grosso</p>
+                            <p><span class="text-slate-400">Destino:</span> Rio da Prata → Oceano Atlântico</p>
+                            <p><span class="text-slate-400">Extensão:</span> 2.695 km</p>
+                        </div>
+                        <button class="explore-btn w-full py-2.5 bg-cyan-500/80 hover:bg-cyan-500 backdrop-blur-sm text-white rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 border border-cyan-400/30">
+                            <span>👁️</span>
+                            <span>Explorar</span>
+                        </button>
+                    </div>
+                    
+                    <!-- Rio Tocantins -->
+                    <div class="river-card bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:border-purple-400/50 transition-all duration-300" data-river="tocantins">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-lg text-white">Rio Tocantins</h3>
+                            <div class="w-3 h-3 rounded-full bg-purple-500 shadow-lg"></div>
+                        </div>
+                        <div class="space-y-2 text-sm text-slate-300 mb-4">
+                            <p><span class="text-slate-400">Origem:</span> Goiás</p>
+                            <p><span class="text-slate-400">Destino:</span> Oceano Atlântico</p>
+                            <p><span class="text-slate-400">Extensão:</span> 2.450 km</p>
+                        </div>
+                        <button class="explore-btn w-full py-2.5 bg-purple-500/80 hover:bg-purple-500 backdrop-blur-sm text-white rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 border border-purple-400/30">
+                            <span>👁️</span>
+                            <span>Explorar</span>
+                        </button>
+                    </div>
+                    
+                    <!-- Rio São Francisco -->
+                    <div class="river-card bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:border-yellow-400/50 transition-all duration-300" data-river="sao-francisco">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-lg text-white">Rio São Francisco</h3>
+                            <div class="w-3 h-3 rounded-full bg-yellow-500 shadow-lg"></div>
+                        </div>
+                        <div class="space-y-2 text-sm text-slate-300 mb-4">
+                            <p><span class="text-slate-400">Origem:</span> Minas Gerais</p>
+                            <p><span class="text-slate-400">Destino:</span> Oceano Atlântico</p>
+                            <p><span class="text-slate-400">Extensão:</span> 2.914 km</p>
+                        </div>
+                        <button class="explore-btn w-full py-2.5 bg-yellow-500/80 hover:bg-yellow-500 backdrop-blur-sm text-white rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 border border-yellow-400/30">
+                            <span>👁️</span>
+                            <span>Explorar</span>
+                        </button>
+                    </div>
+                    
+                    <!-- Rio Paraná -->
+                    <div class="river-card bg-white/10 backdrop-blur-sm rounded-xl p-5 border border-white/20 hover:border-green-400/50 transition-all duration-300" data-river="parana">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-bold text-lg text-white">Rio Paraná</h3>
+                            <div class="w-3 h-3 rounded-full bg-green-500 shadow-lg"></div>
+                        </div>
+                        <div class="space-y-2 text-sm text-slate-300 mb-4">
+                            <p><span class="text-slate-400">Origem:</span> Minas Gerais/Goiás</p>
+                            <p><span class="text-slate-400">Destino:</span> Rio da Prata → Oceano Atlântico</p>
+                            <p><span class="text-slate-400">Extensão:</span> 4.880 km</p>
+                        </div>
+                        <button class="explore-btn w-full py-2.5 bg-green-500/80 hover:bg-green-500 backdrop-blur-sm text-white rounded-lg transition-all duration-300 flex items-center justify-center space-x-2 border border-green-400/30">
+                            <span>👁️</span>
+                            <span>Explorar</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Modelo 3D da Ecobarreira -->
+    <section class="py-16 bg-slate-800 dark:bg-slate-900">
+        <div class="container mx-auto px-4">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-white mb-4">
+                    🛡️ Ecobarreira de Diego Saldanha
+                </h2>
+                <p class="text-slate-300 max-w-2xl mx-auto">
+                    Modelo 3D interativo da inovadora barreira ecológica que captura resíduos 
+                    flutuantes nos rios, impedindo que chegem ao oceano.
+                </p>
+            </div>
+            
+            <div class="max-w-4xl mx-auto">
+                <div class="bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border border-slate-700">
+                    <canvas id="ecobarrier-canvas" class="w-full h-96"></canvas>
+                    
+                    <div class="p-6 bg-gradient-to-r from-blue-900 to-green-900">
+                        <div class="grid md:grid-cols-3 gap-6 text-white">
+                            <div class="text-center">
+                                <div class="text-2xl mb-2">💧</div>
+                                <h3 class="font-bold text-lg mb-1">Captura Eficiente</h3>
+                                <p class="text-sm text-slate-300">95% dos resíduos flutuantes</p>
+                            </div>
+                            
+                            <div class="text-center">
+                                <div class="text-2xl mb-2">🔄</div>
+                                <h3 class="font-bold text-lg mb-1">Funcionamento Automático</h3>
+                                <p class="text-sm text-slate-300">Operação 24h por dia</p>
+                            </div>
+                            
+                            <div class="text-center">
+                                <div class="text-2xl mb-2">🌱</div>
+                                <h3 class="font-bold text-lg mb-1">Tecnologia Sustentável</h3>
+                                <p class="text-sm text-slate-300">Materiais recicláveis</p>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-6 text-center space-x-4">
+                            <button id="toggle-rotation" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition">
+                                ⏸️ Pausar Rotação
+                            </button>
+                            <button id="reset-view" class="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg transition">
+                                🔄 Reset View
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Seção de Detalhes do Rio -->
+    <section id="river-details" class="py-12 bg-slate-50 dark:bg-slate-900 hidden">
+        <div class="container mx-auto px-6">
+            <div class="max-w-4xl mx-auto">
+                <div class="flex items-center justify-between mb-8">
+                    <h2 id="river-title" class="text-3xl font-bold text-slate-800 dark:text-white">Detalhes do Rio</h2>
+                    <button id="close-details" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition">
+                        ✕ Fechar
+                    </button>
+                </div>
+                
+                <div class="bg-white dark:bg-slate-800 rounded-2xl p-8 shadow-2xl">
+                    <div id="river-content" class="space-y-6">
+                        <!-- Conteúdo será inserido dinamicamente -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Scripts -->
+    <script>
+        // Debug de carregamento
+        console.log('Iniciando carregamento dos scripts...');
+        window.scriptErrors = [];
+        window.addEventListener('error', function(e) {
+            console.error('Erro global capturado:', e.error);
+            window.scriptErrors.push(e.error);
+        });
+    </script>
+    <script src="js/map3D-deploy.js" onerror="console.error('Erro ao carregar map3D-deploy.js')"></script>
+    <script src="js/ecobarrier3D.js" onerror="console.error('Erro ao carregar ecobarrier3D.js')"></script>
+    <script src="js/ui-fixed.js" onerror="console.error('Erro ao carregar ui-fixed.js')"></script>
+    <script>
+        // Debug após carregamento
+        console.log('Scripts carregados. Verificando disponibilidade...');
+        console.log('Map3D disponível:', typeof Map3D !== 'undefined');
+        console.log('EcoBarrier3D disponível:', typeof EcoBarrier3D !== 'undefined');
+        console.log('UI disponível:', typeof UI !== 'undefined');
+        
+        if (window.scriptErrors.length > 0) {
+            console.error('Erros encontrados:', window.scriptErrors);
+        }
+        
+        // Inicialização direta e simples
+        console.log('Página carregada, iniciando aplicação...');
+        
+        class SimpleApp {
+            constructor() {
+                this.map3D = null;
+                this.ui = null;
+                this.init();
+            }
+            
+            init() {
+                // Aguardar DOM
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', () => this.setup());
+                } else {
+                    this.setup();
+                }
+            }
+            
+            setup() {
+                console.log('DOM pronto, inicializando...');
+                
+                try {
+                    // Verificar se canvas existe
+                    const canvas = document.getElementById('map-canvas');
+                    if (!canvas) {
+                        console.error('Canvas não encontrado!');
+                        throw new Error('Canvas não encontrado');
+                    }
+                    
+                    console.log('✅ Canvas encontrado, criando mapa...');
+                    
+                    // Verificar se Map3D está disponível
+                    if (typeof Map3D === 'undefined') {
+                        console.error('Map3D não está definida!');
+                        throw new Error('Map3D não carregou corretamente');
+                    }
+                    
+                    // Inicializar mapa
+                    this.map3D = new Map3D('map-canvas');
+                    console.log('✅ Mapa 3D inicializado');
+                    
+                    // Inicializar ecobarreira 3D
+                    if (typeof EcoBarrier3D !== 'undefined') {
+                        this.ecoBarrier = new EcoBarrier3D('ecobarrier-canvas');
+                        console.log('✅ Ecobarreira 3D inicializada');
+                    } else {
+                        console.warn('EcoBarrier3D não disponível');
+                    }
+                    
+                    // Inicializar UI
+                    if (typeof UI !== 'undefined') {
+                        this.ui = new UI();
+                        console.log('✅ UI inicializada');
+                    } else {
+                        console.warn('UI não disponível');
+                    }
+                    
+                    // Configurar eventos
+                    this.setupEvents();
+                    
+                    // Configurar controles da ecobarreira
+                    this.setupEcoBarrierControls();
+                    
+                    // Ocultar loading
+                    this.hideLoading();
+                    
+                    console.log('✅ Aplicação inicializada com sucesso!');
+                    
+                } catch (error) {
+                    console.error('Erro na inicialização:', error);
+                    this.showError(error.message);
+                }
+            }
+            
+            setupEvents() {
+                // Eventos dos cards
+                const cards = document.querySelectorAll('.river-card');
+                cards.forEach(card => {
+                    card.addEventListener('click', () => {
+                        const riverId = card.dataset.river;
+                        this.selectRiver(riverId, card);
+                    });
+                });
+                
+                // Modo educativo
+                const eduButton = document.getElementById('education-mode');
+                if (eduButton) {
+                    eduButton.addEventListener('click', () => {
+                        if (this.ui && this.ui.toggleEducationMode) {
+                            this.ui.toggleEducationMode();
+                        }
+                    });
+                }
+            }
+            
+            setupEcoBarrierControls() {
+                const toggleButton = document.getElementById('toggle-rotation');
+                const resetButton = document.getElementById('reset-view');
+                
+                if (toggleButton && this.ecoBarrier) {
+                    toggleButton.addEventListener('click', () => {
+                        this.ecoBarrier.autoRotate = !this.ecoBarrier.autoRotate;
+                        toggleButton.innerHTML = this.ecoBarrier.autoRotate ? 
+                            '⏸️ Pausar Rotação' : '▶️ Retomar Rotação';
+                        toggleButton.classList.toggle('bg-blue-600', this.ecoBarrier.autoRotate);
+                        toggleButton.classList.toggle('bg-green-600', !this.ecoBarrier.autoRotate);
+                        toggleButton.classList.toggle('hover:bg-blue-700', this.ecoBarrier.autoRotate);
+                        toggleButton.classList.toggle('hover:bg-green-700', !this.ecoBarrier.autoRotate);
+                    });
+                }
+                
+                if (resetButton && this.ecoBarrier) {
+                    resetButton.addEventListener('click', () => {
+                        // Reset da visualização
+                        this.ecoBarrier.rotation = { x: 0, y: 0, z: 0 };
+                        this.ecoBarrier.scale = 1;
+                        this.ecoBarrier.autoRotate = true;
+                        
+                        // Reset do botão
+                        toggleButton.innerHTML = '⏸️ Pausar Rotação';
+                        toggleButton.className = 'bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg transition';
+                        
+                        console.log('Visualização da ecobarreira resetada');
+                    });
+                }
+            }
+            
+            selectRiver(riverId, card) {
+                // Remover seleção anterior
+                document.querySelectorAll('.river-card').forEach(c => {
+                    c.classList.remove('selected');
+                });
+                
+                // Selecionar card
+                card.classList.add('selected');
+                
+                // Selecionar no mapa
+                if (this.map3D && this.map3D.highlightRiver) {
+                    this.map3D.highlightRiver(riverId);
+                }
+                
+                console.log('Rio selecionado:', riverId);
+            }
+            
+            showError(message) {
+                const loading = document.getElementById('loading-screen');
+                if (loading) {
+                    loading.innerHTML = `
+                        <div style="text-align: center; color: #ef4444;">
+                            <h2>⚠️ Erro</h2>
+                            <p>${message}</p>
+                            <button onclick="location.reload()" style="
+                                background: #ef4444;
+                                color: white;
+                                border: none;
+                                padding: 10px 20px;
+                                border-radius: 8px;
+                                cursor: pointer;
+                                margin-top: 20px;
+                            ">Tentar Novamente</button>
+                        </div>
+                    `;
+                }
+            }
+            
+            hideLoading() {
+                const loading = document.getElementById('loading-screen');
+                if (loading) {
+                    loading.style.opacity = '0';
+                    setTimeout(() => {
+                        loading.style.display = 'none';
+                    }, 500);
+                }
+            }
+        }
+        
+        // Inicializar
+        window.app = new SimpleApp();
+    </script>
+</body>
+</html>

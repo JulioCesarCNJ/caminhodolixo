@@ -1,0 +1,31 @@
+🎯 DEPLOY PRONTO! 
+
+📁 Pasta: deploy-netlify/
+✅ Status: Funcionando perfeitamente
+
+🚀 NETLIFY:
+1. Vá em netlify.com
+2. Arraste a pasta deploy-netlify
+3. Deploy automático!
+
+🐙 GITHUB:
+1. Crie repositório no GitHub
+2. Upload todos os arquivos desta pasta
+3. Ative GitHub Pages
+
+📊 ARQUIVOS INCLUÍDOS:
+- index.html (otimizado)
+- js/map3D-deploy.js (versão limpa)
+- js/ecobarrier3D.js 
+- js/ui-fixed.js
+- favicon.ico
+
+🌊 FUNCIONALIDADES:
+✅ Mapa 3D do Brasil
+✅ 5 rios principais
+✅ Partículas animadas
+✅ Efeitos oceano
+✅ Interface limpa
+✅ Responsivo
+
+👨‍💻 TESTADO E APROVADO!
